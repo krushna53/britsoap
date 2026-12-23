@@ -12,10 +12,7 @@ const CONTACT_INFO = {
   email: "britsoap@gmail.com",
 };
 
-// Put your deployed Google Apps Script Web App URL here
-const GOOGLE_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzSW7vkPsQpHT-AhsuFlR5ZNc3wyLW8VaJjwCe6ytLXUXeYDG8trktq4s_Rt3Ad__cM_g/exec";
-
-type FormData = {
+type ContactFormData = {
   name: string;
   email: string;
   phone: string;
@@ -25,7 +22,7 @@ type FormData = {
 };
 
 export default function ContactClient({ contact }: any) {
-  const [formData, setFormData] = useState<FormData>({
+  const [formData, setFormData] = useState<ContactFormData>({
     name: "",
     email: "",
     phone: "",
@@ -43,49 +40,32 @@ export default function ContactClient({ contact }: any) {
 
     if (loading) return;
 
-    if (!GOOGLE_APPS_SCRIPT_URL) {
-      setError("Form endpoint is missing. Set NEXT_PUBLIC_GOOGLE_APPS_SCRIPT_URL.");
-      return;
-    }
+    const botField = String(
+      new FormData(e.currentTarget).get("bot-field") ?? ""
+    );
 
     setLoading(true);
     setError("");
 
     try {
-      const res = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+      const { subject: topic, ...fields } = formData;
+
+      // Netlify Forms: the form is registered in public/__forms.html
+      const res = await fetch("/__forms.html", {
         method: "POST",
-        // text/plain avoids unnecessary preflight issues with Apps Script
-        headers: {
-          "Content-Type": "text/plain;charset=utf-8",
-        },
-        body: JSON.stringify(formData),
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          "form-name": "contact",
+          "bot-field": botField,
+          // Netlify uses "subject" as the notification email's subject line
+          subject: `New website enquiry from ${formData.name} (${topic})`,
+          ...fields,
+          topic,
+        }).toString(),
       });
 
-      // Apps Script may return JSON or plain text depending on your doPost
-      const rawText = await res.text();
-
-      let responseData: any = null;
-      try {
-        responseData = rawText ? JSON.parse(rawText) : null;
-      } catch {
-        responseData = null;
-      }
-
       if (!res.ok) {
-        throw new Error(
-          responseData?.message ||
-            responseData?.error ||
-            "Failed to send message. Please try again."
-        );
-      }
-
-      if (
-        responseData &&
-        responseData.success === false
-      ) {
-        throw new Error(
-          responseData.message || "Failed to send message. Please try again."
-        );
+        throw new Error("Failed to send message. Please try again.");
       }
 
       setSubmitted(true);
@@ -243,6 +223,15 @@ export default function ContactClient({ contact }: any) {
                   onSubmit={handleSubmit}
                   className="p-8 rounded border border-border space-y-5"
                 >
+                  {/* Spam trap: hidden from people, filled in by bots */}
+                  <input
+                    type="text"
+                    name="bot-field"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    className="hidden"
+                  />
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     {[
                       {
